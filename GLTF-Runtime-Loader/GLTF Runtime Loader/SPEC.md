@@ -1,6 +1,6 @@
 # GLTF Runtime Loader
 
-**Indexes:** `GLTFLOADER-01`, `GLTFLOADER-02`, `GLTFLOADER-03`, `GLTFLOADER-04`, `GLTFLOADER-05`, `GLTFLOADER-06`, `GLTFLOADER-07`, `GLTFLOADER-08`
+**Indexes:** `GLTFLOADER-01`, `GLTFLOADER-02`, `GLTFLOADER-03`, `GLTFLOADER-04`, `GLTFLOADER-05`, `GLTFLOADER-06`, `GLTFLOADER-07`, `GLTFLOADER-08`, `GLTFLOADER-09`
 
 This is the behavior contract for the `GLTF Runtime Loader` package (published as
 `ShakeUpGames.GLTF.Runtime`) — a .NET class library that reads a glTF™ 2.0 file and its associated
@@ -293,6 +293,25 @@ overload) must go through `GltfUri.Read` rather than reading the string as a pat
 to how an existing, working `uri` is read must sit behind a `GltfLoadOptions` setting whose default is the
 specification's behavior.
 
+## Buffer view `byteOffset` — optional, defaults to 0
+
+**Rule (`GLTFLOADER-09`).** `BufferView` (`BufferView.cs`) reads `byteOffset` as optional: when the property
+is absent, `BufferView.ByteOffset` is 0 and the view starts at the first byte of its buffer. glTF 2.0,
+section 5.11.2 (bufferView.byteOffset): "The offset into the buffer in bytes." The schema,
+`bufferView.schema.json`, states `"byteOffset": { "type": "integer", "description": "The offset into the
+buffer in bytes.", "minimum": 0, "default": 0 }`, and its `required` array is `[ "buffer", "byteLength" ]`.
+An explicit `byteOffset`, zero or not, is read exactly as written, and an accessor's own `byteOffset` is
+added on top of it as before (`Accessor.cs` already treats that one, and the sparse `indices` and `values`
+ones, as optional with the same default).
+
+**Consequence of getting it wrong, in each direction:** Reading the property with a null-forgiving `!`
+throws `NullReferenceException` for a file that follows the schema (a buffer view that omits the default
+value), so a conforming file cannot load. Treating a missing value as anything other than 0 would start
+the view inside the buffer and silently misread every accessor over it.
+
+**Generalization.** Any other glTF property the schema does not list in `required` should be read with a
+null-tolerant access and the schema's `default`, not with `!`; the schema's `required` array is the test.
+
 ## What is automated, and where
 
 | Rule | Enforced by | Class / test |
@@ -311,6 +330,7 @@ specification's behavior.
 | Skeleton-root inference resolves to the joint outside this skin's own joint set, not the joint whose parent happens to have an identity transform | xUnit fact, real Blender-shaped bone chain | `SkeletonRootInferenceTests` — `InfersTheCorrectRootWhenTwoJointsHaveAnIdentityTransformParent` |
 | A node `matrix` (column-major, column vectors) is decomposed into `Translation`/`Rotation`/`Scale`; hand-computed points of an asymmetric translation + rotation + non-uniform scale match, mirrored and identity matrices decompose, explicit TRS wins over a `matrix`, an animation-targeted `matrix` node still loads, and a matrix that is not 16 numbers throws (`GLTFLOADER-08`) | xUnit facts | `NodeMatrixTests` — `MatrixNodeDoesNotLoadAsIdentity`, `MatrixIsDecomposedIntoTranslationRotationAndScale`, `DecomposedTrsMapsPointsLikeTheColumnMajorMatrixDoes`, `MatrixWithARotationAboutXAndAnotherScaleDecomposesToo`, `MirroredMatrixKeepsItsHandednessInTheScale`, `IdentityMatrixDecomposesToTheIdentityTransform`, `NodeWithNoMatrixAndNoTrsStillHasNoTransformProperties`, `ExplicitTrsIsKeptWhenAMatrixIsAlsoPresent`, `AnimationTargetingAMatrixNodeStillLoads`, `MatrixThatIsNotSixteenNumbersThrows` |
 | Buffer and image uris are percent-decoded (space, non-ASCII, `%25`) with a literal fallback, the decoded file wins when both exist, `Literal` reads only the literal name, and a missing file lists the candidates tried | xUnit facts | `UriResolutionTests` — `ImageUriWithPercent20LoadsTheFileWithASpace`, `BufferUriWithPercent20LoadsTheFileWithASpace`, `NonAsciiUrisLoadWhetherPercentEncodedOrWrittenAsIs`, `EncodedPercentSignLoadsTheFileWithAPercentSign`, `LiteralNameStillLoadsWhenNoDecodedFileExists`, `DecodedFileWinsWhenBothTheDecodedAndTheLiteralFileExist`, `LiteralModeReadsOnlyTheLiteralName`, `MissingFileThrowsAndListsTheCandidatePathsTried`, `RenamedCopyOfTheMonkeyFixtureLoadsThroughAnEscapedUri` |
+| A buffer view without `byteOffset` loads with `ByteOffset` 0 and reads from the start of its buffer, an explicit non-zero `byteOffset` reads at that offset, and an explicit `0` reads like an omitted one (`GLTFLOADER-09`) | xUnit facts | `BufferViewByteOffsetTests` — `BufferViewWithoutByteOffsetStartsAtTheFirstByteOfItsBuffer`, `BufferViewWithAnExplicitByteOffsetStillReadsAtThatOffset`, `BufferViewWithAnExplicitZeroByteOffsetReadsLikeOneWithoutTheProperty` |
 | `data:` URIs decode for buffers (through the full pipeline) and images (bytes and media type), percent-encoded data decodes to raw octets, and malformed data URIs throw | xUnit facts | `UriResolutionTests` — `Base64DataUriBufferDecodesThroughTheFullPipeline`, `Base64DataUriImageHasTheDecodedBytesAndMediaType`, `PercentEncodedDataUriDecodesToTheRawOctets`, `MalformedDataUrisThrowWithAMessageNamingTheProblem` |
 
 ## No automated coverage

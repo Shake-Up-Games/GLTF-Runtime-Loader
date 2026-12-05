@@ -24,6 +24,9 @@ namespace GLTFRuntime
 
         /// <summary>
         /// Gets the byte offset indicating where in the buffer this view starts.
+        /// <para>The property is optional in a glTF file and is 0 when the file omits it. glTF 2.0, section 5.11.2
+        /// (bufferView.byteOffset): "The offset into the buffer in bytes."; <c>bufferView.schema.json</c> gives it
+        /// <c>"default": 0</c> and requires only <c>buffer</c> and <c>byteLength</c>.</para>
         /// </summary>
         public int ByteOffset { get; }
 
@@ -43,7 +46,7 @@ namespace GLTFRuntime
             Name = viewNode["name"]?.GetValue<string>();
             Buffer = buffers[viewNode["buffer"]!.GetValue<int>()];
             ByteLength = viewNode["byteLength"]!.GetValue<int>();
-            ByteOffset = viewNode["byteOffset"]!.GetValue<int>();
+            ByteOffset = viewNode["byteOffset"]?.GetValue<int>() ?? 0;
             var targetNode = viewNode["target"];
             if (targetNode != null)
                 Target = (BufferViewTarget)targetNode.GetValue<int>();
